@@ -20,6 +20,7 @@ use ArtisanPackUI\PageSpeedInsights\Exceptions\SitemapException;
 use ArtisanPackUI\PageSpeedInsights\Http\Support\UrlScope;
 use ArtisanPackUI\PageSpeedInsights\Models\PageSpeedResult;
 use ArtisanPackUI\PageSpeedInsights\Models\PageSpeedUrl;
+use ArtisanPackUI\PageSpeedInsights\Support\PersonalLimiter;
 use ArtisanPackUI\PageSpeedInsights\Support\ScoreBands;
 use ArtisanPackUI\PageSpeedInsights\Support\UiComponentsInstalled;
 use ArtisanPackUI\PageSpeedInsights\Urls\SitemapDiscoverer;
@@ -449,6 +450,19 @@ class UrlManager extends Component
             $this->addError( 'newUrl', __(
                 '":url" is already monitored.',
                 [ 'url' => $normalized ],
+            ) );
+
+            return;
+        }
+
+        // The same hourly limit the JSON endpoint holds its callers to: every
+        // row added is tested on a schedule from now on.
+        $retryAfter = app( PersonalLimiter::class )->spend( PersonalLimiter::ACTION_ADD_URL );
+
+        if ( null !== $retryAfter ) {
+            $this->addError( 'newUrl', trans_choice(
+                'You have added as many URLs as one person can in an hour. Try again in :count minute.|You have added as many URLs as one person can in an hour. Try again in :count minutes.',
+                (int) ceil( $retryAfter / 60 ),
             ) );
 
             return;

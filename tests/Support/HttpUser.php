@@ -21,6 +21,10 @@ use Illuminate\Contracts\Auth\Authenticatable;
  */
 class HttpUser implements Authenticatable
 {
+    public function __construct( protected int $id = 1 )
+    {
+    }
+
     public function getAuthIdentifierName(): string
     {
         return 'id';
@@ -28,7 +32,7 @@ class HttpUser implements Authenticatable
 
     public function getAuthIdentifier(): int
     {
-        return 1;
+        return $this->id;
     }
 
     public function getAuthPasswordName(): string

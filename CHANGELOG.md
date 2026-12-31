@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-31
+
+### Security
+
+- **One signed-in user could use up the PageSpeed quota.** `POST /pagespeed/test` queued a job for every request, however many there were and even when the same test was already waiting, and `POST /pagespeed/urls` accepted any number of URLs to test on a schedule. `rate_limit.per_minute` only capped how fast that spent quota. Each person can now start 20 tests and add 60 URLs an hour, from the endpoints and the Livewire components alike. Past that the endpoints answer `429` with `too_many_tests` or `too_many_urls` and a `Retry-After` header. Where anybody can register, set `routes.ability` as well.
+
+### Added
+
+- `rate_limit.tests_per_user_per_hour` and `rate_limit.url_additions_per_user_per_hour`, with `PAGESPEED_RATE_LIMIT_TESTS_PER_USER` and `PAGESPEED_RATE_LIMIT_URL_ADDITIONS_PER_USER`. `0` turns a limit off. The defaults apply to a config file published before this release too.
+
+### Changed
+
+- Asking for a test that is already waiting returns that test's id instead of queueing a second one. It doesn't count against the hourly limit.
+
+### Fixed
+
+- The docs said that the quota is safe without a throttle, and that `queue_unavailable` is a 500. It is a 503.
+
 ## [1.0.0] - 2026-08-05
 
 ### Added

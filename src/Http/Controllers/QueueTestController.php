@@ -16,9 +16,10 @@ declare( strict_types=1 );
 namespace ArtisanPackUI\PageSpeedInsights\Http\Controllers;
 
 use ArtisanPackUI\PageSpeedInsights\Exceptions\PageSpeedApiException;
+use ArtisanPackUI\PageSpeedInsights\Exceptions\TooManyTestsException;
 use ArtisanPackUI\PageSpeedInsights\Http\Support\TestTicketStore;
 use ArtisanPackUI\PageSpeedInsights\Http\Support\UrlScope;
-use ArtisanPackUI\PageSpeedInsights\Jobs\RunPageSpeedTest;
+use ArtisanPackUI\PageSpeedInsights\Support\ManualTests;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -35,6 +36,10 @@ use Throwable;
  * or on this application's origin, unless `routes.allow_external_urls` says
  * otherwise. Authentication alone is not enough — an authenticated user must
  * not be able to point the installation's quota at arbitrary third-party sites.
+ *
+ * It also spends it no faster than one person should. A test that is already
+ * waiting is joined rather than queued again, and each person has an hourly
+ * limit — see {@see ManualTests}.
  *
  * ### Refusing without a key
  *
@@ -70,14 +75,23 @@ class QueueTestController extends Controller
     public const ERROR_QUEUE_UNAVAILABLE = 'queue_unavailable';
 
     /**
+     * This person has started as many tests as they may for now.
+     *
+     * @since 1.0.1
+     *
+     * @var string
+     */
+    public const ERROR_TOO_MANY_TESTS = 'too_many_tests';
+
+    /**
      * Build the controller.
      *
      * @since 1.0.0
      *
      * @param  UrlScope  $scope  Decides which URLs may be tested.
-     * @param  TestTicketStore  $tickets  Issues the id the run is polled with.
+     * @param  ManualTests  $tests  Starts the run, or joins the one already waiting.
      */
-    public function __construct( UrlScope $scope, protected TestTicketStore $tickets )
+    public function __construct( UrlScope $scope, protected ManualTests $tests )
     {
         parent::__construct( $scope );
     }
@@ -117,15 +131,14 @@ class QueueTestController extends Controller
 
         $strategy = self::strategy( $request->input( 'strategy' ) );
 
-        // The ticket is opened before the job is dispatched so that its record
-        // of the newest existing result cannot miss a run that finished between
-        // the two — a synchronous queue driver stores the row inside
-        // `dispatch()`, and a ticket opened afterwards would treat that row as
-        // pre-existing history and wait for a second one that never comes.
-        $id = $this->tickets->open( $url, $strategy );
-
         try {
-            RunPageSpeedTest::dispatch( $url, $strategy );
+            $id = $this->tests->start( $url, $strategy );
+        } catch ( TooManyTestsException $exception ) {
+            return $this->tooMany(
+                self::ERROR_TOO_MANY_TESTS,
+                $exception->getMessage(),
+                $exception->retryAfter,
+            );
         } catch ( Throwable $exception ) {
             // Logged in full, reported in general terms. This message comes
             // from the queue driver rather than from this package: redaction

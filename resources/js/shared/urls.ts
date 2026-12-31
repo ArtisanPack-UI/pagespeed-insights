@@ -32,6 +32,11 @@ export const URLS_ERROR_INVALID_ATTRIBUTE = 'invalid_attribute'
 export const URLS_ERROR_NOT_FOUND = 'not_found'
 
 /**
+ * This person has added as many URLs as they may for now.
+ */
+export const URLS_ERROR_TOO_MANY = 'too_many_urls'
+
+/**
  * One monitored URL.
  *
  * A URL contributed through `ap.pageSpeed.registerUrls` is listed — it costs

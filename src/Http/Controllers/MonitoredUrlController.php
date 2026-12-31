@@ -18,6 +18,7 @@ namespace ArtisanPackUI\PageSpeedInsights\Http\Controllers;
 use ArtisanPackUI\PageSpeedInsights\Api\PageSpeedRequest;
 use ArtisanPackUI\PageSpeedInsights\Http\Support\UrlScope;
 use ArtisanPackUI\PageSpeedInsights\Models\PageSpeedUrl;
+use ArtisanPackUI\PageSpeedInsights\Support\PersonalLimiter;
 use ArtisanPackUI\PageSpeedInsights\Urls\UrlRegistry;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -105,15 +106,28 @@ class MonitoredUrlController extends Controller
     public const ERROR_NOT_FOUND = 'not_found';
 
     /**
+     * This person has added as many URLs as they may for now.
+     *
+     * @since 1.0.1
+     *
+     * @var string
+     */
+    public const ERROR_TOO_MANY_URLS = 'too_many_urls';
+
+    /**
      * Build the controller.
      *
      * @since 1.0.0
      *
      * @param  UrlScope  $scope  Decides which URLs may be added.
      * @param  UrlRegistry  $registry  The monitored set.
+     * @param  PersonalLimiter  $limiter  Counts what each person has added.
      */
-    public function __construct( UrlScope $scope, protected UrlRegistry $registry )
-    {
+    public function __construct(
+        UrlScope $scope,
+        protected UrlRegistry $registry,
+        protected PersonalLimiter $limiter,
+    ) {
         parent::__construct( $scope );
     }
 
@@ -183,6 +197,22 @@ class MonitoredUrlController extends Controller
 
         if ( $attributes instanceof JsonResponse ) {
             return $attributes;
+        }
+
+        // Counted last, so that a request refused for any other reason costs
+        // nothing. Every row added here is tested on a schedule from now on,
+        // which is why adding one is limited like starting a test is.
+        $retryAfter = $this->limiter->spend( PersonalLimiter::ACTION_ADD_URL );
+
+        if ( null !== $retryAfter ) {
+            return $this->tooMany(
+                self::ERROR_TOO_MANY_URLS,
+                trans_choice(
+                    'You have added as many URLs as one person can in an hour. Try again in :count minute.|You have added as many URLs as one person can in an hour. Try again in :count minutes.',
+                    (int) ceil( $retryAfter / 60 ),
+                ),
+                $retryAfter,
+            );
         }
 
         $stored = $this->registry->add( $url, $attributes );

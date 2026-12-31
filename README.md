@@ -339,6 +339,8 @@ The defaults worth knowing about up front:
 | Key | Default | Why |
 |---|---|---|
 | `rate_limit.per_minute` | 30 | Google publishes no rate limit, so the default is deliberately conservative |
+| `rate_limit.tests_per_user_per_hour` | 20 | One person must not be able to use up the whole quota |
+| `rate_limit.url_additions_per_user_per_hour` | 60 | Same reason; every added URL is tested on a schedule |
 | `test_frequency` | `weekly` | Each run costs one request per form factor |
 | `retention.days` | 365 | A full seasonal cycle. An hourly cadence on 200 URLs writes ~3.5M rows a year. |
 | `retention.keep_raw_days` | 30 | A raw payload is hundreds of KB of already-parsed data |

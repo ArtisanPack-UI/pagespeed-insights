@@ -159,6 +159,22 @@ abstract class Controller
     }
 
     /**
+     * Build the response refusing a person who has reached an hourly limit.
+     *
+     * @since 1.0.1
+     *
+     * @param  string  $code  The machine-readable error code.
+     * @param  string  $message  The human-readable explanation.
+     * @param  int  $retryAfter  Seconds until the request would be accepted.
+     *
+     * @return JsonResponse The response, with a `Retry-After` header.
+     */
+    protected function tooMany( string $code, string $message, int $retryAfter ): JsonResponse
+    {
+        return $this->error( $code, $message, 429 )->header( 'Retry-After', (string) $retryAfter );
+    }
+
+    /**
      * Whether a usable API key is configured.
      *
      * Wrapped because the repository reaches storage — the database driver

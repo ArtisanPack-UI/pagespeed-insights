@@ -95,6 +95,8 @@ exhausted quota postpones a run instead of failing it.
 | Key | Env | Default | Meaning |
 |---|---|---|---|
 | `rate_limit.per_minute` | `PAGESPEED_RATE_LIMIT_PER_MINUTE` | 30 | Requests started per minute, application-wide. `0` disables. |
+| `rate_limit.tests_per_user_per_hour` | `PAGESPEED_RATE_LIMIT_TESTS_PER_USER` | 20 | Tests one person may start by hand in an hour. `0` disables. Since 1.0.1. |
+| `rate_limit.url_additions_per_user_per_hour` | `PAGESPEED_RATE_LIMIT_URL_ADDITIONS_PER_USER` | 60 | URLs one person may add to the monitored set in an hour. `0` disables. Since 1.0.1. |
 
 Counted across every URL and every worker, because Google attributes quota to
 the API key rather than to the page being tested. A job over the budget is
@@ -105,6 +107,15 @@ The default of 30 is deliberately conservative. Google does not publish a
 PageSpeed Insights rate limit anywhere in its documentation, so the commonly
 cited figures are folklore rather than fact. Check the quota page for your own
 project in the Google Cloud Console before raising it.
+
+`rate_limit.per_minute` caps how fast quota is spent, not how much: 30 a minute
+is still 43,200 a day. The two limits per person stop one signed-in user from
+using it up. They cover the score cards, the URL manager, `POST /test`, and
+`POST /urls`. One form factor is one test, so 20 is ten pages on both mobile and
+desktop. Scheduled tests, sitemap imports, and the console don't count.
+
+Both apply without republishing the config file. To change them in a file you
+published before 1.0.1, add the keys to its `rate_limit` array.
 
 ## Scheduling
 
