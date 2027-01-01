@@ -161,9 +161,26 @@ return [
     |
     | Set to 0 to disable throttling entirely.
     |
+    | That caps how fast quota is spent, not how much one person can spend, so
+    | there are two limits per person as well:
+    |
+    | - "tests_per_user_per_hour"         tests one person may start by hand, on
+    |                                     the score cards and `POST /test`. One
+    |                                     form factor is one test. Scheduled
+    |                                     tests and the console don't count.
+    | - "url_additions_per_user_per_hour" URLs one person may add to the
+    |                                     monitored set, in the URL manager and
+    |                                     through `POST /urls`. Every one of
+    |                                     them is tested on a schedule from
+    |                                     then on.
+    |
+    | Set either to 0 for no limit.
+    |
     */
     'rate_limit' => [
-        'per_minute' => env( 'PAGESPEED_RATE_LIMIT_PER_MINUTE', 30 ),
+        'per_minute'                      => env( 'PAGESPEED_RATE_LIMIT_PER_MINUTE', 30 ),
+        'tests_per_user_per_hour'         => env( 'PAGESPEED_RATE_LIMIT_TESTS_PER_USER', 20 ),
+        'url_additions_per_user_per_hour' => env( 'PAGESPEED_RATE_LIMIT_URL_ADDITIONS_PER_USER', 60 ),
     ],
 
     /*

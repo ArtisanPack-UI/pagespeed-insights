@@ -77,6 +77,15 @@ class TestTicketStore
     public const KEY_PREFIX = 'pagespeed-insights:test-ticket:';
 
     /**
+     * The cache key prefix marking a test as already waiting.
+     *
+     * @since 1.0.1
+     *
+     * @var string
+     */
+    public const CLAIM_PREFIX = 'pagespeed-insights:test-waiting:';
+
+    /**
      * Seconds a ticket is honoured for before it reports as timed out.
      *
      * @since 1.0.0
@@ -144,25 +153,87 @@ class TestTicketStore
      */
     public function open( string $url, string $strategy ): string
     {
-        $id = (string) Str::uuid();
+        return $this->write( $url, $strategy, $this->newestResultId( $url, $strategy ) );
+    }
 
-        $this->cache->put(
-            self::KEY_PREFIX . $id,
-            [
-                'url'      => $url,
-                'strategy' => $strategy,
-                // The newest row at the moment of queueing. Anything above it
-                // for this URL and form factor is this run's doing.
-                'sinceId'  => $this->newestResultId( $url, $strategy ),
-                'queuedAt' => CarbonImmutable::now()->getTimestamp(),
-            ],
-            // Kept a little past the timeout so that a caller polling at the
-            // boundary is told the run timed out rather than that their ticket
-            // never existed.
-            self::TIMEOUT_SECONDS * 2,
+    /**
+     * Record a run about to be queued, or join the one already waiting for the
+     * same URL and form factor.
+     *
+     * What marks a test as waiting is a cache entry whose key includes the
+     * newest result id, so nothing has to clear it: the row a run stores moves
+     * the key, and the next request finds no entry. A run that never reports
+     * back stops being joined when its ticket times out.
+     *
+     * `add()` writes only when there is no entry, in one step, so two requests
+     * arriving together cannot both be told to queue the test.
+     *
+     * @since 1.0.1
+     *
+     * @param  string  $url  The canonical URL being tested.
+     * @param  string  $strategy  The form factor being tested.
+     *
+     * @return array{id: string, joined: bool} The ticket, and whether its run was already waiting.
+     */
+    public function openOrJoin( string $url, string $strategy ): array
+    {
+        $sinceId = $this->newestResultId( $url, $strategy );
+        $claim   = self::claimKey( $url, $strategy, $sinceId );
+        $id      = $this->write( $url, $strategy, $sinceId, $claim );
+
+        if ( $this->cache->add( $claim, $id, self::TIMEOUT_SECONDS ) ) {
+            return [ 'id' => $id, 'joined' => false ];
+        }
+
+        $waiting = $this->ticketFor( $claim );
+
+        if ( null === $waiting ) {
+            // It expired between the two calls, so there is nothing to join.
+            return [ 'id' => $id, 'joined' => false ];
+        }
+
+        $this->cache->forget( self::KEY_PREFIX . $id );
+
+        return [ 'id' => $waiting, 'joined' => true ];
+    }
+
+    /**
+     * The ticket of a run already waiting for a URL and form factor.
+     *
+     * @since 1.0.1
+     *
+     * @param  string  $url  The canonical URL.
+     * @param  string  $strategy  The form factor.
+     *
+     * @return string|null The ticket id, or null when no such run is waiting.
+     */
+    public function waiting( string $url, string $strategy ): ?string
+    {
+        return $this->ticketFor(
+            self::claimKey( $url, $strategy, $this->newestResultId( $url, $strategy ) ),
         );
+    }
 
-        return $id;
+    /**
+     * Stop a ticket being joined, because its run was never queued.
+     *
+     * The ticket itself stays. Somebody may have joined it already, and for
+     * them it reports as timed out rather than as an id that never existed.
+     *
+     * @since 1.0.1
+     *
+     * @param  string  $id  The ticket id.
+     *
+     * @return void
+     */
+    public function release( string $id ): void
+    {
+        $ticket = $this->cache->get( self::KEY_PREFIX . $id );
+        $claim  = is_array( $ticket ) ? ( $ticket[ 'claim' ] ?? null ) : null;
+
+        if ( is_string( $claim ) && $id === $this->cache->get( $claim ) ) {
+            $this->cache->forget( $claim );
+        }
     }
 
     /**
@@ -215,6 +286,74 @@ class TestTicketStore
             'strategy' => $strategy,
             'result'   => null,
         ];
+    }
+
+    /**
+     * The cache key marking one test as waiting.
+     *
+     * @since 1.0.1
+     *
+     * @param  string  $url  The canonical URL.
+     * @param  string  $strategy  The form factor.
+     * @param  int|null  $sinceId  The newest result id.
+     *
+     * @return string The key.
+     */
+    protected static function claimKey( string $url, string $strategy, ?int $sinceId ): string
+    {
+        return self::CLAIM_PREFIX . sha1( $strategy . '|' . $url . '|' . ( $sinceId ?? 0 ) );
+    }
+
+    /**
+     * The live ticket a claim points at.
+     *
+     * @since 1.0.1
+     *
+     * @param  string  $claim  The key marking a test as waiting.
+     *
+     * @return string|null The ticket id, or null when there is none to join.
+     */
+    protected function ticketFor( string $claim ): ?string
+    {
+        $id = $this->cache->get( $claim );
+
+        return is_string( $id ) && null !== $this->cache->get( self::KEY_PREFIX . $id ) ? $id : null;
+    }
+
+    /**
+     * Store a ticket.
+     *
+     * @since 1.0.1
+     *
+     * @param  string  $url  The canonical URL being tested.
+     * @param  string  $strategy  The form factor being tested.
+     * @param  int|null  $sinceId  The newest result id at the moment of queueing.
+     * @param  string|null  $claim  The cache key marking the test as waiting, when there is one.
+     *
+     * @return string The ticket id.
+     */
+    protected function write( string $url, string $strategy, ?int $sinceId, ?string $claim = null ): string
+    {
+        $id = (string) Str::uuid();
+
+        $this->cache->put(
+            self::KEY_PREFIX . $id,
+            [
+                'url'      => $url,
+                'strategy' => $strategy,
+                // The newest row at the moment of queueing. Anything above it
+                // for this URL and form factor is this run's doing.
+                'sinceId'  => $sinceId,
+                'queuedAt' => CarbonImmutable::now()->getTimestamp(),
+                'claim'    => $claim,
+            ],
+            // Kept a little past the timeout so that a caller polling at the
+            // boundary is told the run timed out rather than that their ticket
+            // never existed.
+            self::TIMEOUT_SECONDS * 2,
+        );
+
+        return $id;
     }
 
     /**

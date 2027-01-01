@@ -51,6 +51,11 @@ export const RUN_ERROR_NO_API_KEY = 'no_api_key'
 export const RUN_ERROR_QUEUE_UNAVAILABLE = 'queue_unavailable'
 
 /**
+ * This person has started as many tests as they may for now.
+ */
+export const RUN_ERROR_TOO_MANY_TESTS = 'too_many_tests'
+
+/**
  * The payload `POST /pagespeed/test` serves.
  */
 export interface PsiQueuedRun {

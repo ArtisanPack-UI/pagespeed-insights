@@ -1,6 +1,6 @@
 {
   "name": "@artisanpack-ui/pagespeed-insights",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "React and Vue components and the shared fetch layer they share, for the artisanpack-ui/pagespeed-insights Laravel package.",
   "type": "module",

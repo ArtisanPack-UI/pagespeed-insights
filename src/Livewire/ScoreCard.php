@@ -18,9 +18,10 @@ namespace ArtisanPackUI\PageSpeedInsights\Livewire;
 use ArtisanPackUI\PageSpeedInsights\Api\PageSpeedRequest;
 use ArtisanPackUI\PageSpeedInsights\Contracts\ApiKeyRepository;
 use ArtisanPackUI\PageSpeedInsights\Exceptions\PageSpeedApiException;
-use ArtisanPackUI\PageSpeedInsights\Jobs\RunPageSpeedTest;
+use ArtisanPackUI\PageSpeedInsights\Exceptions\TooManyTestsException;
 use ArtisanPackUI\PageSpeedInsights\Models\PageSpeedResult;
 use ArtisanPackUI\PageSpeedInsights\Support\CategoryTranslator;
+use ArtisanPackUI\PageSpeedInsights\Support\ManualTests;
 use ArtisanPackUI\PageSpeedInsights\Support\ScoreBands;
 use ArtisanPackUI\PageSpeedInsights\Support\UiComponentsInstalled;
 use ArtisanPackUI\PageSpeedInsights\Urls\UrlNormalizer;
@@ -424,7 +425,12 @@ class ScoreCard extends Component
         }
 
         try {
-            RunPageSpeedTest::dispatch( $this->url, $this->strategy );
+            app( ManualTests::class )->start( $this->url, $this->strategy );
+        } catch ( TooManyTestsException $exception ) {
+            $this->actionTitle   = __( 'The test could not be started' );
+            $this->actionMessage = $exception->getMessage();
+
+            return;
         } catch ( Throwable $exception ) {
             // Redacted before it reaches a browser. This message comes from
             // the queue driver rather than from this package, so it can carry

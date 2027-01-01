@@ -154,7 +154,9 @@ wording:
 | `url_not_allowed` | 403 | A write endpoint was asked to spend quota on a URL off this site, with `allow_external_urls` off |
 | `already_monitored` | 409 | `POST /urls` named a URL that is already stored |
 | `no_api_key` | 409 | `POST /test` was called with no API key configured, so no run could succeed |
-| `queue_unavailable` | 500 | `POST /test` could not dispatch the job |
+| `queue_unavailable` | 503 | `POST /test` could not dispatch the job |
+| `too_many_tests` | 429 | This person has started as many tests as they may in an hour. `Retry-After` says how many seconds are left |
+| `too_many_urls` | 429 | This person has added as many URLs as they may in an hour. `Retry-After` as above |
 | `not_found` | 404 | No monitored URL or run has that id |
 
 `url_not_monitored` is deliberately the same answer whether the URL is somebody
@@ -205,6 +207,11 @@ POST /pagespeed/test
 { "id": "9f1c…", "status": "queued", "url": "https://example.com/pricing", "strategy": "mobile" }
 ```
 
+If the same URL and form factor is already waiting, no second job is queued: the
+answer carries the id of the test that is waiting. Each person can start
+`rate_limit.tests_per_user_per_hour` tests an hour (20 by default); joining a
+waiting test doesn't count.
+
 Then poll:
 
 ```http
@@ -252,8 +259,9 @@ its own on top of it. Two things worth knowing about that stack:
   token** like any other session-authenticated form post. Send `X-CSRF-TOKEN`,
   or move the endpoints onto a stateless stack (`['api', 'auth:sanctum']`, say)
   if you are calling them from something that has no session.
-- There is no `throttle` in the default stack. `POST /test` queues a job per
-  call, and while the job middleware holds the whole application to
-  `rate_limit.per_minute` API requests — so the quota itself is safe — nothing
-  stops an authenticated user filling the queue. Add `throttle:30,1` to
-  `routes.middleware` on an installation where "authenticated" is a low bar.
+- There is no `throttle` in the default stack. `POST /test` and `POST /urls` have
+  hourly limits per person of their own (see
+  [Rate limiting](configuration.md#rate-limiting)), but a limit per person is not
+  a limit on how many people there are, and a URL that was added keeps being
+  tested. Where anybody can register, **set `routes.ability`** so that only the
+  people who manage performance can reach these endpoints at all.
