@@ -178,16 +178,16 @@ class TestTicketStore
     public function openOrJoin( string $url, string $strategy ): array
     {
         $sinceId = $this->newestResultId( $url, $strategy );
-        $claim   = self::CLAIM_PREFIX . sha1( $strategy . '|' . $url . '|' . ( $sinceId ?? 0 ) );
+        $claim   = self::claimKey( $url, $strategy, $sinceId );
         $id      = $this->write( $url, $strategy, $sinceId, $claim );
 
         if ( $this->cache->add( $claim, $id, self::TIMEOUT_SECONDS ) ) {
             return [ 'id' => $id, 'joined' => false ];
         }
 
-        $waiting = $this->cache->get( $claim );
+        $waiting = $this->ticketFor( $claim );
 
-        if ( ! is_string( $waiting ) || null === $this->cache->get( self::KEY_PREFIX . $waiting ) ) {
+        if ( null === $waiting ) {
             // It expired between the two calls, so there is nothing to join.
             return [ 'id' => $id, 'joined' => false ];
         }
@@ -198,7 +198,27 @@ class TestTicketStore
     }
 
     /**
-     * Take back a ticket whose run was never queued.
+     * The ticket of a run already waiting for a URL and form factor.
+     *
+     * @since 1.0.1
+     *
+     * @param  string  $url  The canonical URL.
+     * @param  string  $strategy  The form factor.
+     *
+     * @return string|null The ticket id, or null when no such run is waiting.
+     */
+    public function waiting( string $url, string $strategy ): ?string
+    {
+        return $this->ticketFor(
+            self::claimKey( $url, $strategy, $this->newestResultId( $url, $strategy ) ),
+        );
+    }
+
+    /**
+     * Stop a ticket being joined, because its run was never queued.
+     *
+     * The ticket itself stays. Somebody may have joined it already, and for
+     * them it reports as timed out rather than as an id that never existed.
      *
      * @since 1.0.1
      *
@@ -206,7 +226,7 @@ class TestTicketStore
      *
      * @return void
      */
-    public function withdraw( string $id ): void
+    public function release( string $id ): void
     {
         $ticket = $this->cache->get( self::KEY_PREFIX . $id );
         $claim  = is_array( $ticket ) ? ( $ticket[ 'claim' ] ?? null ) : null;
@@ -214,8 +234,6 @@ class TestTicketStore
         if ( is_string( $claim ) && $id === $this->cache->get( $claim ) ) {
             $this->cache->forget( $claim );
         }
-
-        $this->cache->forget( self::KEY_PREFIX . $id );
     }
 
     /**
@@ -268,6 +286,38 @@ class TestTicketStore
             'strategy' => $strategy,
             'result'   => null,
         ];
+    }
+
+    /**
+     * The cache key marking one test as waiting.
+     *
+     * @since 1.0.1
+     *
+     * @param  string  $url  The canonical URL.
+     * @param  string  $strategy  The form factor.
+     * @param  int|null  $sinceId  The newest result id.
+     *
+     * @return string The key.
+     */
+    protected static function claimKey( string $url, string $strategy, ?int $sinceId ): string
+    {
+        return self::CLAIM_PREFIX . sha1( $strategy . '|' . $url . '|' . ( $sinceId ?? 0 ) );
+    }
+
+    /**
+     * The live ticket a claim points at.
+     *
+     * @since 1.0.1
+     *
+     * @param  string  $claim  The key marking a test as waiting.
+     *
+     * @return string|null The ticket id, or null when there is none to join.
+     */
+    protected function ticketFor( string $claim ): ?string
+    {
+        $id = $this->cache->get( $claim );
+
+        return is_string( $id ) && null !== $this->cache->get( self::KEY_PREFIX . $id ) ? $id : null;
     }
 
     /**

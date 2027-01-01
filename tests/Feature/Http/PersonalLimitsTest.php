@@ -10,6 +10,8 @@ use ArtisanPackUI\PageSpeedInsights\Livewire\ScoreCard;
 use ArtisanPackUI\PageSpeedInsights\Livewire\UrlManager;
 use ArtisanPackUI\PageSpeedInsights\Models\PageSpeedResult;
 use ArtisanPackUI\PageSpeedInsights\Models\PageSpeedUrl;
+use ArtisanPackUI\PageSpeedInsights\Support\ManualTests;
+use ArtisanPackUI\PageSpeedInsights\Support\PersonalLimiter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
@@ -105,6 +107,53 @@ it( 'does not leave a test waiting that the queue would not take', function (): 
 
     ( $this->startTest )()->assertStatus( 503 );
     ( $this->startTest )()->assertStatus( 503 );
+} );
+
+it( 'never marks a test as waiting before the limit has been settled', function (): void {
+    // Anybody could join it in between, and be handed the id of a run that is
+    // refused a moment later.
+    $tickets = app( TestTicketStore::class );
+    $limiter = Mockery::mock( PersonalLimiter::class );
+    $seen    = 'not asked';
+
+    $limiter->shouldReceive( 'spend' )->once()->andReturnUsing( function () use ( $tickets, &$seen ): int {
+        $seen = $tickets->waiting( 'https://example.com/page', 'mobile' );
+
+        throw new RuntimeException( 'The limiter cache is down.' );
+    } );
+
+    expect( fn () => ( new ManualTests( $tickets, $limiter ) )->start( 'https://example.com/page', 'mobile' ) )
+        ->toThrow( RuntimeException::class )
+        ->and( $seen )->toBeNull()
+        ->and( $tickets->waiting( 'https://example.com/page', 'mobile' ) )->toBeNull();
+} );
+
+it( 'joins a test somebody else queued between the look and the claim', function (): void {
+    $tickets = app( TestTicketStore::class );
+    $limiter = Mockery::mock( PersonalLimiter::class );
+    $other   = null;
+
+    $limiter->shouldReceive( 'spend' )->once()->andReturnUsing( function () use ( $tickets, &$other ): ?int {
+        $other = $tickets->openOrJoin( 'https://example.com/page', 'mobile' )[ 'id' ];
+
+        return null;
+    } );
+
+    $id = ( new ManualTests( $tickets, $limiter ) )->start( 'https://example.com/page', 'mobile' );
+
+    expect( $id )->toBe( $other );
+
+    Queue::assertNothingPushed();
+} );
+
+it( 'keeps the ticket of a run the queue refused for anybody who joined it', function (): void {
+    $tickets = app( TestTicketStore::class );
+    $id      = $tickets->openOrJoin( 'https://example.com/page', 'mobile' )[ 'id' ];
+
+    $tickets->release( $id );
+
+    expect( $tickets->waiting( 'https://example.com/page', 'mobile' ) )->toBeNull()
+        ->and( $tickets->poll( $id ) )->not->toBeNull();
 } );
 
 /*

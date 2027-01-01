@@ -67,6 +67,20 @@ class ManualTests
      */
     public function start( string $url, string $strategy ): string
     {
+        $waiting = $this->tickets->waiting( $url, $strategy );
+
+        if ( null !== $waiting ) {
+            return $waiting;
+        }
+
+        // Settled before the test is marked as waiting, so that nobody can join
+        // a run that is about to be refused.
+        $retryAfter = $this->limiter->spend( PersonalLimiter::ACTION_TEST );
+
+        if ( null !== $retryAfter ) {
+            throw new TooManyTestsException( $retryAfter );
+        }
+
         // The ticket is opened before the job is dispatched so that its record
         // of the newest existing result cannot miss a run that finished between
         // the two — a synchronous queue driver stores the row inside
@@ -75,15 +89,8 @@ class ManualTests
         [ 'id' => $id, 'joined' => $joined ] = $this->tickets->openOrJoin( $url, $strategy );
 
         if ( $joined ) {
+            // Somebody else queued the same test since the first look.
             return $id;
-        }
-
-        $retryAfter = $this->limiter->spend( PersonalLimiter::ACTION_TEST );
-
-        if ( null !== $retryAfter ) {
-            $this->tickets->withdraw( $id );
-
-            throw new TooManyTestsException( $retryAfter );
         }
 
         try {
@@ -92,7 +99,7 @@ class ManualTests
             // The share is not handed back. A synchronous queue runs the test
             // inside `dispatch()`, so an exception here does not mean that
             // Google was never asked.
-            $this->tickets->withdraw( $id );
+            $this->tickets->release( $id );
 
             throw $exception;
         }
